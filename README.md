@@ -17,3 +17,8 @@ The imagery and overlays are display copies reprojected from aligned 10 m UTM 48
 ## Attribution
 
 Contains modified Copernicus Sentinel data (2025). MapLibre GL JS 5.15.0 is included under the BSD-3-Clause terms in LICENSE.txt, which apply to that bundled library. Terrain attribution: https://mapterhorn.com/attribution. No additional reuse license is granted for the original research or application by this repository.
+
+## Illustrative canopy
+The optional 3D canopy uses synthetic crowns sampled within the mapped 2025 mangrove extent. Tree positions and crown shapes are illustrative. The adjustable display heights are exaggerated and are not field or satellite measurements. The layer provides visual context across all three map modes.
+
+Training-label support used ESA WorldCover 2020 v100 (Zanaga et al., 2021; https://doi.org/10.5281/zenodo.5571936), under CC BY 4.0. © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium. The classification uses adapted labels. Contains modified Copernicus Sentinel data (2020, 2025).

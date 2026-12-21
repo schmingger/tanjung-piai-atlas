@@ -14,6 +14,7 @@ let selectedFeature;
 let cameraBounds;
 let ready = false;
 let terrainFailed = false;
+const canopySettings = {enabled: true, height: 60};
 const colors = {retreatStrong: '#b04511', retreat: '#f79a44', neutral: '#a0a7ae', advance: '#46afda', advanceStrong: '#1751a1'};
 
 function notify(message, error = false) {
@@ -122,7 +123,7 @@ function inspectRaster(location) {
 function fitStudy() {
   const padding = {top: 20, right: 45, bottom: 30, left: innerWidth > 650 ? 305 : 25};
   const camera = map.cameraForBounds(cameraBounds, {padding, bearing: -8});
-  map.easeTo({...camera, zoom: camera.zoom + 0.2, pitch: 48, bearing: -8, padding: 0,
+  map.easeTo({...camera, zoom: camera.zoom + 0.4, pitch: 60, bearing: -12, padding: 0,
     duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900});
 }
 
@@ -164,7 +165,7 @@ async function start() {
       center: [103.49, 1.30], zoom: 12.7, pitch: 48, bearing: -8,
       style: {version: 8, sources: {}, layers: [{id: 'background', type: 'background', paint: {'background-color': '#264940'}}]}});
     map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'top-right');
-    map.addControl(new maplibregl.AttributionControl({compact: true, customAttribution: 'Contains modified Copernicus Sentinel data (2025)'}));
+    map.addControl(new maplibregl.AttributionControl({compact: true, customAttribution: 'Contains modified Copernicus Sentinel data (2020, 2025)'}));
     map.addControl(new maplibregl.ScaleControl({maxWidth: 140, unit: 'metric'}), 'bottom-left');
     map.on('error', event => {
       if (event.sourceId === 'elevation' || String(event.error).includes('mapterhorn')) {
@@ -223,6 +224,14 @@ async function start() {
         inspectTransect(all.find(feature => feature.properties.Transect === Number(selector.value)));
       });
       byId('legend-content').append(selector);
+      Promise.all([import('./canopy.js'), readJson('canopy.json')]).then(([module, data]) => {
+        map.addLayer(module.createCanopyLayer(map, data.points, canopySettings), 'waterline-2020');
+        byId('canopy-status').textContent = 'Synthetic crowns · mapped 2025 mangrove extent';
+      }).catch(error => {
+        canopySettings.enabled = false;
+        byId('canopy-toggle').checked = false;
+        byId('canopy-status').textContent = `Canopy could not load. ${error.message}`;
+      });
     });
     map.on('click', event => {
       if (!ready) return;
@@ -256,6 +265,16 @@ modeButtons.forEach(button => button.addEventListener('click', () => {
 }));
 byId('opacity').addEventListener('input', event => {opacity = Number(event.target.value) / 100; applyMode();});
 byId('flats').addEventListener('change', applyMode);
+byId('canopy-toggle').addEventListener('change', event => {
+  canopySettings.enabled = event.target.checked;
+  byId('canopy-badge').hidden = !canopySettings.enabled;
+  if (ready) map.triggerRepaint();
+});
+byId('canopy-height').addEventListener('input', event => {
+  canopySettings.height = Number(event.target.value);
+  byId('canopy-height-value').textContent = `${canopySettings.height} m (symbolic)`;
+  if (ready) map.triggerRepaint();
+});
 byId('close-selection').addEventListener('click', clearSelection);
 byId('home').addEventListener('click', () => {if (ready) fitStudy();});
 byId('legend-toggle').addEventListener('click', event => {
@@ -280,7 +299,7 @@ byId('export').addEventListener('click', () => {
     context.fillText(`Tanjung Piai Atlas · ${modeButtons.find(button => button.dataset.mode === mode).textContent} · 2020–2025 pilot`, 20, original.height + 30);
     context.font = '14px sans-serif';
     context.fillText('Apparent waterline movement · 2025 tide estimated 19 cm lower · Uncorrected for tide', 20, original.height + 56);
-    context.fillText('Contains modified Copernicus Sentinel data (2025) · Terrain © Mapterhorn', 20, original.height + 80);
+    context.fillText(`Contains modified Copernicus Sentinel data (2020, 2025) · Terrain © Mapterhorn${canopySettings.enabled ? ' · Illustrative 3D canopy; synthetic heights' : ''}`, 20, original.height + 80);
     const link = document.createElement('a'); link.download = `tanjung-piai-${mode}.png`; link.href = canvas.toDataURL(); link.click();
   });
   map.triggerRepaint();
