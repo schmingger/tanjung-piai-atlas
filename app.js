@@ -14,7 +14,7 @@ let selectedFeature;
 let cameraBounds;
 let ready = false;
 let terrainFailed = false;
-const canopySettings = {enabled: true, height: 60};
+const canopySettings = {enabled: true, height: 60, epoch: 1};
 const colors = {retreatStrong: '#b04511', retreat: '#f79a44', neutral: '#a0a7ae', advance: '#46afda', advanceStrong: '#1751a1'};
 
 function notify(message, error = false) {
@@ -30,14 +30,17 @@ function applyMode() {
   byId('mangrove-legend').hidden = !showMangrove;
   byId('movement-legend').hidden = !showMovement;
   if (!ready) return;
-  map.setLayoutProperty('change', 'visibility', showMangrove ? 'visible' : 'none');
+  for (const layer of ['persistent', 'gain', 'loss']) map.setLayoutProperty(layer, 'visibility', showMangrove ? 'visible' : 'none');
   map.setLayoutProperty('flats', 'visibility', showMangrove && byId('flats').checked ? 'visible' : 'none');
   for (const layer of ['rates', 'gaps', 'waterline-2020', 'waterline-2025']) {
     map.setLayoutProperty(layer, 'visibility', showMovement ? 'visible' : 'none');
   }
   byId('opacity-value').textContent = `${Math.round(opacity * 100)}%`;
-  map.setPaintProperty('change', 'raster-opacity', opacity);
-  map.setPaintProperty('flats', 'raster-opacity', opacity * 0.8);
+  map.setPaintProperty('persistent', 'raster-opacity', opacity);
+  map.setPaintProperty('gain', 'raster-opacity', opacity * canopySettings.epoch);
+  map.setPaintProperty('loss', 'raster-opacity', opacity * (1 - canopySettings.epoch));
+  map.setPaintProperty('flats', 'raster-opacity', opacity * 0.8 * canopySettings.epoch);
+  map.triggerRepaint();
 }
 
 function clearSelection() {
@@ -181,7 +184,9 @@ async function start() {
     map.on('load', () => {
       addRaster('reference', 'reference.png', 1);
       addRaster('flats', 'flats.png', opacity * 0.8);
-      addRaster('change', 'change.png', opacity);
+      addRaster('persistent', 'persistent.png', opacity);
+      addRaster('gain', 'gain.png', opacity);
+      addRaster('loss', 'loss.png', 0);
       map.addSource('waterlines', {type: 'geojson', data: 'waterlines.geojson'});
       map.addLayer({id: 'waterline-2020', type: 'line', source: 'waterlines', filter: ['==', ['get', 'DSAS_date'], '03/21/2020'], paint: {'line-color': '#bcc3c7', 'line-width': 1.5, 'line-dasharray': [3, 2]}});
       map.addLayer({id: 'waterline-2025', type: 'line', source: 'waterlines', filter: ['==', ['get', 'DSAS_date'], '08/22/2025'], paint: {'line-color': '#d545b0', 'line-width': 1.8}});
@@ -226,7 +231,7 @@ async function start() {
       byId('legend-content').append(selector);
       Promise.all([import('./canopy.js'), readJson('canopy.json')]).then(([module, data]) => {
         map.addLayer(module.createCanopyLayer(map, data.points, canopySettings), 'waterline-2020');
-        byId('canopy-status').textContent = 'Synthetic crowns · mapped 2025 mangrove extent';
+        byId('canopy-status').textContent = 'Synthetic crowns · synchronised with epoch slider';
       }).catch(error => {
         canopySettings.enabled = false;
         byId('canopy-toggle').checked = false;
@@ -265,6 +270,14 @@ modeButtons.forEach(button => button.addEventListener('click', () => {
 }));
 byId('opacity').addEventListener('input', event => {opacity = Number(event.target.value) / 100; applyMode();});
 byId('flats').addEventListener('change', applyMode);
+byId('epoch').addEventListener('input', event => {
+  const percentage = Number(event.target.value);
+  canopySettings.epoch = percentage / 100;
+  const label = percentage === 0 ? '2020 mapped cover' : percentage === 100 ? '2025 mapped cover' : `Illustrative transition · ${percentage}%`;
+  byId('epoch-value').textContent = label;
+  event.target.setAttribute('aria-valuetext', label);
+  applyMode();
+});
 byId('canopy-toggle').addEventListener('change', event => {
   canopySettings.enabled = event.target.checked;
   byId('canopy-badge').hidden = !canopySettings.enabled;
@@ -298,7 +311,7 @@ byId('export').addEventListener('click', () => {
     context.fillStyle = '#f1f0de'; context.font = '20px sans-serif';
     context.fillText(`Tanjung Piai Atlas · ${modeButtons.find(button => button.dataset.mode === mode).textContent} · 2020–2025 pilot`, 20, original.height + 30);
     context.font = '14px sans-serif';
-    context.fillText('Apparent waterline movement · 2025 tide estimated 19 cm lower · Uncorrected for tide', 20, original.height + 56);
+    context.fillText(`${byId('epoch-value').textContent} · Apparent movement uncorrected for tide · Background 30 Jun 2025`, 20, original.height + 56);
     context.fillText(`Contains modified Copernicus Sentinel data (2020, 2025) · Terrain © Mapterhorn${canopySettings.enabled ? ' · Illustrative 3D canopy; synthetic heights' : ''}`, 20, original.height + 80);
     const link = document.createElement('a'); link.download = `tanjung-piai-${mode}.png`; link.href = canvas.toDataURL(); link.click();
   });

@@ -6,7 +6,7 @@ export function createCanopyLayer(map, points, settings) {
   const origin = maplibregl.MercatorCoordinate.fromLngLat([103.49, 1.30]);
   const unit = origin.meterInMercatorCoordinateUnits();
   const centers = points.map((point, index) => {
-    const projected = maplibregl.MercatorCoordinate.fromLngLat(point);
+    const projected = maplibregl.MercatorCoordinate.fromLngLat(point.slice(0, 2));
     const variation = ((index * 16807 + 17) % 997) / 997;
     return [(projected.x - origin.x) / unit, (projected.y - origin.y) / unit, 17 + variation * 7, 0.8 + variation * 0.4];
   });
@@ -32,7 +32,7 @@ export function createCanopyLayer(map, points, settings) {
     const terrainEnabled = Boolean(map.getTerrain());
     for (let index = 0; index < points.length; index++) {
       const key = `${Math.floor(centers[index][0] / 100)},${Math.floor(centers[index][1] / 100)}`;
-      if (!elevations.has(key)) elevations.set(key, terrainEnabled ? map.queryTerrainElevation(points[index]) || 0 : 0);
+      if (!elevations.has(key)) elevations.set(key, terrainEnabled ? map.queryTerrainElevation(points[index].slice(0, 2)) || 0 : 0);
       const elevation = elevations.get(key);
       data.set([centers[index][0], centers[index][1], Math.max(0, elevation || 0), centers[index][3]], index * 4);
     }
@@ -53,16 +53,20 @@ export function createCanopyLayer(map, points, settings) {
         layout(location=0) in vec3 position;
         layout(location=1) in vec4 instance;
         layout(location=2) in float radius;
+        layout(location=3) in float changeClass;
         uniform mat4 matrix;
         uniform float height;
         uniform float spread;
+        uniform float epoch;
         out vec3 normal;
         out float variation;
         void main() {
-          float crownHeight = height * instance.w;
-          float width = radius * spread;
+          float presence = changeClass == 2.0 ? epoch : changeClass == 3.0 ? 1.0 - epoch : 1.0;
+          float crownHeight = height * instance.w * presence;
+          float width = radius * spread * sqrt(presence);
           float z = (position.z + 1.0) * crownHeight * 0.5;
           gl_Position = matrix * vec4(instance.xy + position.xy * width, instance.z + z, 1.0);
+          if (presence < 0.001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           normal = normalize(vec3(position.xy, position.z * 1.2));
           variation = instance.w;
         }`;
@@ -88,7 +92,7 @@ export function createCanopyLayer(map, points, settings) {
       gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
       gl.deleteShader(vertex); gl.deleteShader(fragment);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-      uniforms = Object.fromEntries(['matrix', 'height', 'spread'].map(name => [name, gl.getUniformLocation(program, name)]));
+      uniforms = Object.fromEntries(['matrix', 'height', 'spread', 'epoch'].map(name => [name, gl.getUniformLocation(program, name)]));
       const vertices = [], indices = [];
       const segments = 6, rings = 4;
       for (let ring = 0; ring <= rings; ring++) {
@@ -115,6 +119,7 @@ export function createCanopyLayer(map, points, settings) {
       buffers = [attribute(0, 3, new Float32Array(vertices), 0)];
       canopyPositions = attribute(1, 4, new Float32Array(points.length * 4), 1);
       buffers.push(canopyPositions, attribute(2, 1, new Float32Array(centers.map(center => center[2])), 1));
+      buffers.push(attribute(3, 1, new Float32Array(points.map(point => point[2])), 1));
       const indexBuffer = gl.createBuffer(); buffers.push(indexBuffer);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
@@ -140,6 +145,7 @@ export function createCanopyLayer(map, points, settings) {
       context.disable(context.CULL_FACE); context.disable(context.BLEND);
       context.uniformMatrix4fv(uniforms.matrix, false, matrix);
       context.uniform1f(uniforms.height, settings.height);
+      context.uniform1f(uniforms.epoch, settings.epoch);
       const zoom = map.getZoom();
       const detailStep = zoom < 13.5 ? 3 : zoom < 15 ? 2 : 1;
       context.uniform1f(uniforms.spread, Math.sqrt(detailStep));

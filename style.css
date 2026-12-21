@@ -5,3 +5,5 @@
 #transect-picker{width:100%;margin-top:14px;background:#15392d;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;font:14px system-ui}
 
 .canopy-badge{position:absolute;right:65px;top:65px;padding:5px 10px;font-size:12px;color:#e3cf9a;pointer-events:none}.inspector{top:110px;max-height:calc(100% - 175px)}#canopy-height-value{float:none;display:block;font-size:12px}.canopy-badge~.inspector{top:110px}@media(max-width:650px){.canopy-badge{left:12px;right:auto;top:60px;max-width:calc(100% - 70px);font-size:11px}.inspector{top:105px}}
+
+#epoch{width:100%;accent-color:var(--sage)}.epoch-labels{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}#epoch-value{float:none;font-size:14px;color:var(--sage)}
