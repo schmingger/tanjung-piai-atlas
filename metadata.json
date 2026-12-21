@@ -1,0 +1,49 @@
+{
+  "common_pixels": 887639,
+  "common_ha": 8876.39,
+  "mangrove_2020_ha": 711.75,
+  "mangrove_2025_ha": 1014.76,
+  "mangrove_gain_ha": 360.12,
+  "mangrove_loss_ha": 57.11,
+  "review_sites": 100,
+  "coordinates": [
+    [
+      103.44003826365372,
+      1.3271687382399506
+    ],
+    [
+      103.54350658563783,
+      1.3271687382399506
+    ],
+    [
+      103.54350658563783,
+      1.2562267766683102
+    ],
+    [
+      103.44003826365372,
+      1.2562267766683102
+    ]
+  ],
+  "mercator_bounds": [
+    11514892.387146667,
+    139853.73059422863,
+    11526410.428063173,
+    147752.96144036113
+  ],
+  "usable": 265,
+  "total": 372,
+  "imagery_date": "2025-06-30",
+  "waterline_dates": [
+    "2020-03-21",
+    "2025-08-22"
+  ],
+  "quality": {
+    "Missing 2020": 81,
+    "Missing 2025": 2,
+    "Missing both": 1,
+    "Multiple crossings": 23,
+    "Single crossings": 265
+  },
+  "source_note": "Expanded NSM/EPR calculated by compare_coast.py from unique dated-waterline intersections.",
+  "flat_coverage": "2025 valid coverage; change summaries use shared valid coverage."
+}
