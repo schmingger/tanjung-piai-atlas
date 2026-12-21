@@ -1,5 +1,8 @@
 /* Illustrative crown geometry, authored for this atlas. WebGL 2 instancing. */
 export function createCanopyLayer(map, points, settings) {
+  // A stable, spatially distributed prefix provides zoom-dependent detail.
+  points = points.map((point, index) => ({point, rank: Math.imul(index + 1, 2654435761) >>> 0}))
+    .sort((a, b) => a.rank - b.rank).map(entry => entry.point);
   const origin = maplibregl.MercatorCoordinate.fromLngLat([103.49, 1.30]);
   const unit = origin.meterInMercatorCoordinateUnits();
   const centers = points.map((point, index) => {
@@ -15,12 +18,22 @@ export function createCanopyLayer(map, points, settings) {
   let buffers;
   let canopyPositions;
   let previousGround;
+  let groundDirty = true;
+
+  function invalidateGround(event) {
+    if (!event.sourceId || event.sourceId === 'elevation') groundDirty = true;
+  }
 
   function updateGround() {
-    if (!gl || !canopyPositions) return;
+    if (!gl || !canopyPositions || !groundDirty || !settings.enabled) return;
+    groundDirty = false;
     const data = new Float32Array(points.length * 4);
+    const elevations = new Map();
+    const terrainEnabled = Boolean(map.getTerrain());
     for (let index = 0; index < points.length; index++) {
-      const elevation = map.getTerrain() ? map.queryTerrainElevation(points[index]) : 0;
+      const key = `${Math.floor(centers[index][0] / 100)},${Math.floor(centers[index][1] / 100)}`;
+      if (!elevations.has(key)) elevations.set(key, terrainEnabled ? map.queryTerrainElevation(points[index]) || 0 : 0);
+      const elevation = elevations.get(key);
       data.set([centers[index][0], centers[index][1], Math.max(0, elevation || 0), centers[index][3]], index * 4);
     }
     if (previousGround && data.every((value, index) => value === previousGround[index])) return;
@@ -42,14 +55,13 @@ export function createCanopyLayer(map, points, settings) {
         layout(location=2) in float radius;
         uniform mat4 matrix;
         uniform float height;
-        uniform bool trunk;
+        uniform float spread;
         out vec3 normal;
         out float variation;
         void main() {
           float crownHeight = height * instance.w;
-          float width = trunk ? 1.2 : radius;
-          float z = trunk ? (position.z + 1.0) * crownHeight * 0.22
-                          : crownHeight * 0.65 + position.z * crownHeight * 0.35;
+          float width = radius * spread;
+          float z = (position.z + 1.0) * crownHeight * 0.5;
           gl_Position = matrix * vec4(instance.xy + position.xy * width, instance.z + z, 1.0);
           normal = normalize(vec3(position.xy, position.z * 1.2));
           variation = instance.w;
@@ -58,11 +70,10 @@ export function createCanopyLayer(map, points, settings) {
         precision highp float;
         in vec3 normal;
         in float variation;
-        uniform bool trunk;
         out vec4 color;
         void main() {
           float light = 0.32 + 0.68 * max(0.0, dot(normalize(normal), normalize(vec3(-0.5,-0.8,1.3))));
-          vec3 base = trunk ? vec3(0.24,0.25,0.13) : mix(vec3(0.16,0.31,0.15), vec3(0.39,0.53,0.23), (variation-0.8)/0.4);
+          vec3 base = mix(vec3(0.16,0.31,0.15), vec3(0.39,0.53,0.23), (variation-0.8)/0.4);
           color = vec4(base * light, 1.0);
         }`;
       const compile = (type, source) => {
@@ -77,9 +88,9 @@ export function createCanopyLayer(map, points, settings) {
       gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
       gl.deleteShader(vertex); gl.deleteShader(fragment);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-      uniforms = Object.fromEntries(['matrix', 'height', 'trunk'].map(name => [name, gl.getUniformLocation(program, name)]));
+      uniforms = Object.fromEntries(['matrix', 'height', 'spread'].map(name => [name, gl.getUniformLocation(program, name)]));
       const vertices = [], indices = [];
-      const segments = 10, rings = 7;
+      const segments = 6, rings = 4;
       for (let ring = 0; ring <= rings; ring++) {
         const latitude = Math.PI * ring / rings;
         for (let segment = 0; segment <= segments; segment++) {
@@ -111,6 +122,8 @@ export function createCanopyLayer(map, points, settings) {
       gl.bindVertexArray(null);
       updateGround();
       map.on('idle', updateGround);
+      map.on('sourcedata', invalidateGround);
+      map.on('terrain', invalidateGround);
     },
     render(context, args) {
       if (!settings.enabled || !program) return;
@@ -127,14 +140,16 @@ export function createCanopyLayer(map, points, settings) {
       context.disable(context.CULL_FACE); context.disable(context.BLEND);
       context.uniformMatrix4fv(uniforms.matrix, false, matrix);
       context.uniform1f(uniforms.height, settings.height);
-      context.uniform1i(uniforms.trunk, 1);
-      context.drawElementsInstanced(context.TRIANGLES, indexCount, context.UNSIGNED_SHORT, 0, points.length);
-      context.uniform1i(uniforms.trunk, 0);
-      context.drawElementsInstanced(context.TRIANGLES, indexCount, context.UNSIGNED_SHORT, 0, points.length);
+      const zoom = map.getZoom();
+      const detailStep = zoom < 13.5 ? 3 : zoom < 15 ? 2 : 1;
+      context.uniform1f(uniforms.spread, Math.sqrt(detailStep));
+      context.drawElementsInstanced(context.TRIANGLES, indexCount, context.UNSIGNED_SHORT, 0, Math.ceil(points.length / detailStep));
       context.bindVertexArray(null);
     },
     onRemove() {
       map.off('idle', updateGround);
+      map.off('sourcedata', invalidateGround);
+      map.off('terrain', invalidateGround);
       buffers?.forEach(buffer => gl.deleteBuffer(buffer));
       if (vao) gl.deleteVertexArray(vao);
       if (program) gl.deleteProgram(program);
